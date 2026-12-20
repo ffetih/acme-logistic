@@ -16,7 +16,7 @@ spring:
     username: ${SHIPMENT_DB_USER:shipment}
     password: ${SHIPMENT_DB_PASSWORD:shipment}
   kafka:
-    # acme-ecommerce's broker: start its compose first.
+    # acme-platform's broker, shared by all Acme apps: start it first.
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
       # The consumer group: Kafka remembers per group how far it has read (the committed offset).
