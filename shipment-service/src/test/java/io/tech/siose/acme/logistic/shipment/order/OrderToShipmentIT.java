@@ -125,9 +125,11 @@ class OrderToShipmentIT {
                 .findFirst()
                 .orElseThrow();
         assertThat(String.valueOf(dead.value())).isEqualTo("{this is not json"); // kept as it was
-        Header exception = dead.headers().lastHeader(KafkaHeaders.DLT_EXCEPTION_FQCN);
-        assertThat(exception).isNotNull();
-        assertThat(new String(exception.value(), StandardCharsets.UTF_8)).contains("InvalidOrderMessageException");
+        // The listener's exception arrives wrapped in ListenerExecutionFailedException: the
+        // dead-letter headers keep the wrapper and, separately, the real cause.
+        assertThat(header(dead, KafkaHeaders.DLT_EXCEPTION_FQCN)).endsWith("ListenerExecutionFailedException");
+        assertThat(header(dead, KafkaHeaders.DLT_EXCEPTION_CAUSE_FQCN)).endsWith("InvalidOrderMessageException");
+        assertThat(header(dead, KafkaHeaders.DLT_EXCEPTION_MESSAGE)).contains("not an OrderPlaced JSON object");
     }
 
     private void send(String key, String value) throws Exception {
@@ -136,6 +138,12 @@ class OrderToShipmentIT {
         record.headers()
                 .add("__TypeId__", "io.tech.siose.acme.ecommerce.ordering.OrderPlaced".getBytes(StandardCharsets.UTF_8));
         kafka.send(record).get();
+    }
+
+    private static String header(ConsumerRecord<?, ?> record, String name) {
+        Header header = record.headers().lastHeader(name);
+        assertThat(header).as("header %s", name).isNotNull();
+        return new String(header.value(), StandardCharsets.UTF_8);
     }
 
     private Shipment awaitShipment(UUID orderId) {

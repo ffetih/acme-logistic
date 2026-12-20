@@ -135,8 +135,9 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --property print.key=true --property print.headers=true
 ----
 
-Look for `kafka_dlt-exception-fqcn:…InvalidOrderMessageException` and
-`kafka_dlt-exception-message`.
+Look for `kafka_dlt-exception-cause-fqcn:…InvalidOrderMessageException` and
+`kafka_dlt-exception-message`. (`kafka_dlt-exception-fqcn` names the wrapper,
+`ListenerExecutionFailedException`: Spring Kafka wraps whatever the listener throws.)
 
 == Next: Sprint 2
 
