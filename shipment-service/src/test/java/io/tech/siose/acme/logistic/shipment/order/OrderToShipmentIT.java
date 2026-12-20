@@ -49,7 +49,10 @@ class OrderToShipmentIT {
 
         @Bean
         NewTopic ecommerceOrders() {
-            return TopicBuilder.name(OrderPlacedListener.TOPIC).partitions(3).replicas(1).build();
+            return TopicBuilder.name(OrderPlacedListener.TOPIC)
+                    .partitions(3)
+                    .replicas(1)
+                    .build();
         }
     }
 
@@ -91,12 +94,13 @@ class OrderToShipmentIT {
         send(orderId.toString(), json);
 
         awaitShipment(orderId);
-        await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(10)).until(() -> jdbc.sql(
-                                "SELECT count(*) FROM shipment.shipment WHERE order_id = :id")
-                        .param("id", orderId)
-                        .query(Long.class)
-                        .single()
-                == 1L);
+        await().during(Duration.ofSeconds(3))
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> jdbc.sql("SELECT count(*) FROM shipment.shipment WHERE order_id = :id")
+                                .param("id", orderId)
+                                .query(Long.class)
+                                .single()
+                        == 1L);
     }
 
     @Test
@@ -116,8 +120,8 @@ class OrderToShipmentIT {
             consumer.subscribe(List.of("shipment-service.dlt"));
             await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
                 consumer.poll(Duration.ofMillis(500)).forEach(received::add);
-                assertThat(received).anySatisfy(r -> assertThat(String.valueOf(r.key()))
-                        .isEqualTo(poisonKey));
+                assertThat(received)
+                        .anySatisfy(r -> assertThat(String.valueOf(r.key())).isEqualTo(poisonKey));
             });
         }
         ConsumerRecord<?, ?> dead = received.stream()
@@ -136,7 +140,9 @@ class OrderToShipmentIT {
         ProducerRecord<String, String> record = new ProducerRecord<>(OrderPlacedListener.TOPIC, key, value);
         // What Spring Kafka's JSON converter in acme-ecommerce adds; this service must not care.
         record.headers()
-                .add("__TypeId__", "io.tech.siose.acme.ecommerce.ordering.OrderPlaced".getBytes(StandardCharsets.UTF_8));
+                .add(
+                        "__TypeId__",
+                        "io.tech.siose.acme.ecommerce.ordering.OrderPlaced".getBytes(StandardCharsets.UTF_8));
         kafka.send(record).get();
     }
 
@@ -148,7 +154,8 @@ class OrderToShipmentIT {
 
     private Shipment awaitShipment(UUID orderId) {
         await().atMost(Duration.ofSeconds(30))
-                .untilAsserted(() -> assertThat(shipments.findByOrderId(orderId)).isPresent());
+                .untilAsserted(
+                        () -> assertThat(shipments.findByOrderId(orderId)).isPresent());
         return shipments.findByOrderId(orderId).orElseThrow();
     }
 
@@ -159,7 +166,6 @@ class OrderToShipmentIT {
                  "total":738.00,
                  "lines":[{"lineId":"%s","sku":"DNN-YOG-001","quantity":10,"unitPrice":45.00,"lineTotal":450.00},
                           {"lineId":"%s","sku":"DNN-AYR-001","quantity":24,"unitPrice":12.00,"lineTotal":288.00}]}
-                """
-                .formatted(orderId, dealerCode.substring(0, 3), dealerCode, UUID.randomUUID(), UUID.randomUUID());
+                """.formatted(orderId, dealerCode.substring(0, 3), dealerCode, UUID.randomUUID(), UUID.randomUUID());
     }
 }
