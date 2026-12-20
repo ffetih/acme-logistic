@@ -1,0 +1,147 @@
+= Sprint 1 – Orders become shipments: a Kafka consumer done properly
+:toc:
+:icons: font
+
+== What this sprint builds
+
+acme-ecommerce publishes `OrderPlaced` to `ecommerce.orders` from its outbox. This sprint builds
+the other end: the first logistics microservice.
+
+[source]
+----
+ acme-ecommerce                 Kafka (ecommerce's broker)                shipment-service :8086
+ ──────────────                 ─────────────────────────                 ─────────────────────
+ outbox ──► ecommerce.orders ─────► consumer group "shipment-service" ──► OrderPlacedListener
+            key = order id          committed offset per partition         │ parse JSON → OrderPlacedMessage
+            JSON + __TypeId__                                               │ (our type, header ignored)
+                                                                            ▼
+                                                                        ShipmentPlanner
+                                                                         ├─ already shipped? skip
+                                                                         └─ save Shipment (own Postgres :5435)
+                                    shipment-service.dlt  ◄── broken messages, with the exception in headers
+----
+
+Four ideas to take away:
+
+. *Bind to your own type.* `OrderPlacedMessage` belongs to this service and holds only what a
+  shipment needs; prices are ignored. acme-ecommerce can add fields or rename its Java package
+  without breaking us. That is why the `__TypeId__` header doesn't matter here: we read the JSON,
+  never their class.
+. *At least once means idempotent.* The same order can arrive twice: acme-ecommerce's outbox sends
+  again after a crash, or this service dies after saving but before committing its offset. So
+  `ShipmentPlanner` skips an order that already has a shipment, and `order_id` is `UNIQUE` as the
+  last guard.
+. *A poison message must not block the partition.* Kafka keeps order per partition, so a message
+  that fails forever would stop every order behind it. Messages that can never work go straight
+  to the dead-letter topic; others get two retries first. Either way the consumer moves on.
+. *Database per service.* shipment-service has its own Postgres. It never reads ecommerce's
+  tables; everything it knows about an order came in the message.
+
+== The delivery promise
+
+The warehouse is in İstanbul. A dealer's plate code is the middle of its code (`DNN-34-0012` →
+34): İstanbul dealers get the goods the next day, everyone else the day after. The day counts in
+Turkish time, so an order at 22:30 UTC is already "tomorrow" (`DeliveryPromiseTest`).
+
+== Step 1 – Build and test
+
+[source,bash]
+----
+./mvnw spotless:apply
+./mvnw verify
+----
+
+`OrderToShipmentIT` starts Postgres and Kafka in Testcontainers, plays acme-ecommerce, and checks
+three things: an order becomes one shipment; the same order twice is still one shipment; and a
+broken message lands in `shipment-service.dlt` (with the exception class in its headers) while the
+next order is still handled.
+
+== Step 2 – Run it next to acme-ecommerce
+
+[source,bash]
+----
+cd ~/dev/acme-ecommerce && docker compose up -d    # Kafka and ecommerce's Postgres
+cd ~/dev/acme-logistic  && docker compose up -d    # shipment-db on :5435
+./mvnw -pl shipment-service spring-boot:run
+----
+
+The consumer group is new, so it starts from the beginning of `ecommerce.orders`
+(`auto-offset-reset: earliest`): every order you placed in Sprint 3 becomes a shipment right
+away. The log shows one line per order:
+
+[source]
+----
+Planned shipment 5e1c… for order 77fb7088-… of DNN-34-0012, delivery 2026-12-22
+----
+
+Look at them:
+
+[source,bash]
+----
+docker compose exec shipment-db psql -U shipment -d shipment -P pager=off -c \
+  "select left(order_id::text, 8) as order_id, dealer_code, status, planned_delivery_date
+   from shipment.shipment order by created_at;"
+----
+
+Then place a new order in acme-ecommerce's Swagger UI: a second later it has a shipment too.
+
+== Step 3 – Offsets: where the group is
+
+[source,bash]
+----
+cd ~/dev/acme-ecommerce
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group shipment-service
+----
+
+One row per partition: `CURRENT-OFFSET` (how far the group has read), `LOG-END-OFFSET` (how many
+messages there are) and `LAG` (the difference). Stop shipment-service, place two orders, run it
+again: the lag goes up while it's down, and back to 0 after the restart. Nothing is lost while a
+consumer is away; it continues from its committed offset.
+
+== Step 4 – Idempotency, by hand
+
+Make the group read everything again (shipment-service must be stopped):
+
+[source,bash]
+----
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --group shipment-service \
+  --reset-offsets --to-earliest --topic ecommerce.orders --execute
+----
+
+Start shipment-service: every order arrives a second time, the log says
+`already has a shipment: duplicate delivery ignored`, and the count of shipments stays the same.
+
+== Step 5 – A poison message
+
+Write a broken message straight onto the topic:
+
+[source,bash]
+----
+docker compose exec kafka /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server localhost:9092 --topic ecommerce.orders \
+  --property parse.key=true --property key.separator=:
+>poison-1:{this is not json
+----
+
+(`Ctrl+C` to leave the producer.) shipment-service logs the failure once, without retries, and
+carries on. The message is in the dead-letter topic, untouched, with the reason in its headers:
+
+[source,bash]
+----
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic shipment-service.dlt --from-beginning \
+  --property print.key=true --property print.headers=true
+----
+
+Look for `kafka_dlt-exception-cause-fqcn:…InvalidOrderMessageException` and
+`kafka_dlt-exception-message`. (`kafka_dlt-exception-fqcn` names the wrapper,
+`ListenerExecutionFailedException`: Spring Kafka wraps whatever the listener throws.)
+
+== Next: Sprint 2
+
+* A client, roles `logistic.dnn` / `logistic.nst` and Swagger UI with PKCE, as in acme-ecommerce
+  Sprint 2, so dealers can see their shipments.
+* shipment-service publishes `ShipmentPlanned` from its own outbox, for the next services and for
+  acme-reporting.

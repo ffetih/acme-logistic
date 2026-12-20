@@ -1,0 +1,33 @@
+server:
+  port: 8086
+
+acme:
+  issuer-uri: ${ACME_ISSUER_URI:http://id.localtest.me:8080/realms/acme}
+  # Only tokens issued to these clients (azp) are accepted.
+  allowed-clients: ${LOGISTIC_ALLOWED_CLIENTS:acme-logistic}
+  # A dealer of customer DNN needs the tenant role logistic.dnn to see its shipments.
+  customer-role-prefix: logistic.
+
+spring:
+  application:
+    name: shipment-service
+  datasource:
+    url: ${SHIPMENT_DB_URL:jdbc:postgresql://localhost:5435/shipment}
+    username: ${SHIPMENT_DB_USER:shipment}
+    password: ${SHIPMENT_DB_PASSWORD:shipment}
+  kafka:
+    # acme-ecommerce's broker: start its compose first.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      # The consumer group: Kafka remembers per group how far it has read (the committed offset).
+      group-id: shipment-service
+      # A brand-new group starts with the orders already on the topic, not only new ones.
+      auto-offset-reset: earliest
+    # Keys and values are read and written as text (StringDeserializer/StringSerializer, Boot's
+    # defaults). The JSON is parsed in OrderPlacedListener, into our own type.
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

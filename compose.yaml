@@ -1,0 +1,50 @@
+# Local infrastructure for acme-logistic. Each service gets its own database (database per
+# service). Kafka is not here: the services read acme-ecommerce's broker, so start that first:
+#   cd ~/dev/acme-ecommerce && docker compose up -d
+#   cd ~/dev/acme-logistic  && docker compose up -d                  databases only; run services from the IDE
+#                              docker compose --profile app up -d    also the services, from the tested jars
+name: acme-logistic
+
+services:
+  shipment-db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: shipment
+      POSTGRES_USER: shipment
+      POSTGRES_PASSWORD: ${SHIPMENT_DB_PASSWORD:-shipment}
+    ports:
+      - "${SHIPMENT_DB_PORT:-5435}:5432"
+    volumes:
+      - shipment-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shipment -d shipment"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  shipment-service:
+    profiles: [app]
+    build: ./shipment-service
+    depends_on:
+      shipment-db:
+        condition: service_healthy
+    environment:
+      SHIPMENT_DB_URL: jdbc:postgresql://shipment-db:5432/shipment
+      SHIPMENT_DB_PASSWORD: ${SHIPMENT_DB_PASSWORD:-shipment}
+      # acme-ecommerce's broker, through its compose network (its second listener)
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      ACME_ISSUER_URI: ${ACME_ISSUER_URI:-http://id.localtest.me:8080/realms/acme}
+    networks: [default, ecommerce]
+    extra_hosts:
+      - "id.localtest.me:host-gateway"     # the issuer, for discovery and JWKS
+    ports:
+      - "${SHIPMENT_PORT:-8086}:8086"
+
+networks:
+  # Created by acme-ecommerce's compose project; joined, not owned.
+  ecommerce:
+    name: acme-ecommerce_default
+    external: true
+
+volumes:
+  shipment-pgdata:
