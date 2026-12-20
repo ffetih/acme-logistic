@@ -15,6 +15,12 @@ spring:
     url: ${SHIPMENT_DB_URL:jdbc:postgresql://localhost:5435/shipment}
     username: ${SHIPMENT_DB_USER:shipment}
     password: ${SHIPMENT_DB_PASSWORD:shipment}
+  flyway:
+    # Our database user is called "shipment", like our schema, and Postgres' default search_path
+    # is "$user", public. So once V1 has created the schema shipment, it silently becomes every
+    # connection's default schema, and Flyway would look for its history table there instead of
+    # in public, where the first run put it. Pin Flyway to public.
+    default-schema: public
   kafka:
     # acme-platform's broker, shared by all Acme apps: start it first.
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
