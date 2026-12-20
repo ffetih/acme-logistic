@@ -1,8 +1,8 @@
 # Local infrastructure for acme-logistic. Each service gets its own database (database per
-# service). Kafka is not here: the services read acme-ecommerce's broker, so start that first:
-#   cd ~/dev/acme-ecommerce && docker compose up -d
-#   cd ~/dev/acme-logistic  && docker compose up -d                  databases only; run services from the IDE
-#                              docker compose --profile app up -d    also the services, from the tested jars
+# service). Kafka is shared by all Acme apps and runs in acme-platform, so start that first:
+#   cd ~/dev/acme-platform && docker compose up -d
+#   cd ~/dev/acme-logistic && docker compose up -d                   databases only; run services from the IDE
+#                             docker compose --profile app up -d     also the services, from the tested jars
 name: acme-logistic
 
 services:
@@ -31,19 +31,18 @@ services:
     environment:
       SHIPMENT_DB_URL: jdbc:postgresql://shipment-db:5432/shipment
       SHIPMENT_DB_PASSWORD: ${SHIPMENT_DB_PASSWORD:-shipment}
-      # acme-ecommerce's broker, through its compose network (its second listener)
+      # acme-platform's broker, through the shared network (its second listener)
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       ACME_ISSUER_URI: ${ACME_ISSUER_URI:-http://id.localtest.me:8080/realms/acme}
-    networks: [default, ecommerce]
+    networks: [default, acme]
     extra_hosts:
       - "id.localtest.me:host-gateway"     # the issuer, for discovery and JWKS
     ports:
       - "${SHIPMENT_PORT:-8086}:8086"
 
 networks:
-  # Created by acme-ecommerce's compose project; joined, not owned.
-  ecommerce:
-    name: acme-ecommerce_default
+  # Created by acme-platform; joined, not owned.
+  acme:
     external: true
 
 volumes:

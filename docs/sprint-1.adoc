@@ -9,7 +9,7 @@ the other end: the first logistics microservice.
 
 [source]
 ----
- acme-ecommerce                 Kafka (ecommerce's broker)                shipment-service :8086
+ acme-ecommerce                 Kafka (acme-platform)                     shipment-service :8086
  ──────────────                 ─────────────────────────                 ─────────────────────
  outbox ──► ecommerce.orders ─────► consumer group "shipment-service" ──► OrderPlacedListener
             key = order id          committed offset per partition         │ parse JSON → OrderPlacedMessage
@@ -60,7 +60,8 @@ next order is still handled.
 
 [source,bash]
 ----
-cd ~/dev/acme-ecommerce && docker compose up -d    # Kafka and ecommerce's Postgres
+cd ~/dev/acme-platform  && docker compose up -d    # the shared Kafka
+cd ~/dev/acme-ecommerce && docker compose up -d    # ecommerce's Postgres (and run the app)
 cd ~/dev/acme-logistic  && docker compose up -d    # shipment-db on :5435
 ./mvnw -pl shipment-service spring-boot:run
 ----
@@ -89,7 +90,7 @@ Then place a new order in acme-ecommerce's Swagger UI: a second later it has a s
 
 [source,bash]
 ----
-cd ~/dev/acme-ecommerce
+cd ~/dev/acme-platform
 docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
   --bootstrap-server localhost:9092 --describe --group shipment-service
 ----

@@ -11,6 +11,8 @@ own database and image, talking to the others only through Kafka.
 acme-ecommerce ──ecommerce.orders──► shipment-service ──► (planned) planning, tracking
   (modulith)        (Kafka, JSON)      own Postgres            │
                                                                └──► acme-reporting
+
+Kafka itself is shared by every Acme app and lives in [acme-platform](https://github.com/ffetih/acme-platform).
 ```
 
 ## Services
@@ -34,8 +36,7 @@ The dealer always comes from the access token (`preferred_username` plus the ten
 ## Run
 
 ```bash
-cd ../acme-ecommerce && docker compose up -d   # its Kafka (and Postgres)
-cd ../acme-logistic
+(cd ../acme-platform && docker compose up -d)   # the shared Kafka
 docker compose up -d                            # shipment-service's Postgres on :5435
 ./mvnw verify                                   # Spotless, unit tests, Testcontainers ITs (Docker needed)
 ./mvnw -pl shipment-service spring-boot:run     # :8086
